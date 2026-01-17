@@ -74,12 +74,35 @@ class ProcessManager:
 
     def add_task(self, function, *args):
         client_id = args[0]
+        prefixed_client_id = self._prefixed_client_id(client_id)
+        
+        # CUSTOM: Prevent duplicate process with same client_id
+        # Comprovar si ja hi ha un procés actiu amb aquest client_id
+        if prefixed_client_id in self.client_id_to_pid_to_map:
+            # Comprovar si el procés encara està actiu
+            try:
+                prefixed_pid = self.client_id_to_pid_to_map[prefixed_client_id]
+                # Extreure el pid numèric del prefixed_pid (format: "port|pid")
+                pid_str = prefixed_pid.split('|')[1] if '|' in prefixed_pid else prefixed_pid
+                pid_num = int(pid_str)
+                
+                # Comprovar si algun worker amb aquest pid encara està actiu
+                for w in self._workers:
+                    if w.pid == pid_num and w.is_alive():
+                        # Procés actiu amb aquest client_id ja existeix
+                        raise ValueError(f"Process with client_id {client_id} already exists and is active")
+            except (ValueError, KeyError, IndexError, AttributeError) as e:
+                # Error al processar o procés ja no existeix, continuar amb la creació del nou procés
+                # Netejar l'entrada obsoleta del map
+                if prefixed_client_id in self.client_id_to_pid_to_map:
+                    del self.client_id_to_pid_to_map[prefixed_client_id]
+        
         w = Process(target=function, args=args)
         self._workers.append(w)
         w.start()
 
-        self._pid_to_client_id_map[self._prefixed_pid(w.pid)] = self._prefixed_client_id(client_id)
-        self.client_id_to_pid_to_map[self._prefixed_client_id(client_id)] = self._prefixed_pid(w.pid)
+        self._pid_to_client_id_map[self._prefixed_pid(w.pid)] = prefixed_client_id
+        self.client_id_to_pid_to_map[prefixed_client_id] = self._prefixed_pid(w.pid)
         self._add_process(client_id)
 
     def get_client_id(self, pid):

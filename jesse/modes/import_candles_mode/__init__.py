@@ -69,6 +69,7 @@ def run(
 
     until_date = arrow.utcnow().floor('day')
     start_date = arrow.get(start_timestamp / 1000)
+    original_start_timestamp = start_timestamp
     days_count = jh.date_diff_in_days(start_date, until_date)
     candles_count = days_count * 1440
 
@@ -85,7 +86,9 @@ def run(
     skipped_minutes = 0
     imported_minutes = 0
     
-    for i in range(candles_count):
+    i = 0
+    # CUSTOM: Fix infinite loop - use while loop instead of for loop to handle start_timestamp adjustments
+    while start_date.int_timestamp * 1000 < until_date.int_timestamp * 1000:
         temp_start_timestamp = start_date.int_timestamp * 1000
         temp_end_timestamp = temp_start_timestamp + (driver.count - 1) * 60000
 
@@ -94,18 +97,20 @@ def run(
             break
 
         # prevent duplicates calls to boost performance
-        count = Candle.select().where(
+        # CUSTOM: Incremental import - Get existing timestamps to filter duplicates before insert
+        # Obtenir timestamps existents per poder filtrar després
+        existing_timestamps_query = Candle.select(Candle.timestamp).where(
             Candle.exchange == exchange,
             Candle.symbol == symbol,
             Candle.timeframe == '1m' or Candle.timeframe.is_null(),
             Candle.timestamp.between(temp_start_timestamp, temp_end_timestamp)
-        ).count()
-        already_exists = count == driver.count
+        )
+        existing_timestamps = set(ts[0] for ts in existing_timestamps_query.tuples())
+        already_exists = len(existing_timestamps) == driver.count
 
         if already_exists:
             skipped_minutes += driver.count
         else:
-            imported_minutes += driver.count
             # it's today's candles if temp_end_timestamp < now
             if temp_end_timestamp > jh.now_to_timestamp():
                 temp_end_timestamp = arrow.utcnow().floor('minute').int_timestamp * 1000 - 60000
@@ -134,8 +139,40 @@ def run(
                         candles = _get_candles_from_backup_exchange(
                             exchange, driver.backup_exchange, symbol, temp_start_timestamp, temp_end_timestamp
                         )
+                    else:
+                        # No backup exchange, mostrar missatge i ajustar start_timestamp
+                        temp_start_time = jh.timestamp_to_time(temp_start_timestamp)[:10]
+                        temp_existing_time = jh.timestamp_to_time(first_existing_timestamp)[:10]
+                        msg = f'No candle exists in the market for {temp_start_time}. So Jesse started importing since the first existing date which is {temp_existing_time}'
+                        if running_via_dashboard:
+                            sync_publish('alert', {
+                                'message': msg,
+                                'type': 'info'
+                            })
+                        else:
+                            print(msg)
+                        # Ajustar start_timestamp i continuar (no cridar run() recursivament per evitar bucle infinit)
+                        start_timestamp = first_existing_timestamp
+                        start_date = arrow.get(start_timestamp / 1000)
+                        # Si el timestamp s'ha ajustat significativament, recalcular progressbar
+                        if start_timestamp != original_start_timestamp:
+                            days_count = jh.date_diff_in_days(start_date, until_date)
+                            candles_count = days_count * 1440
+                            loop_length = int(candles_count / driver.count) + 1
+                            # Reiniciar progressbar i comptador quan s'ajusta el rang
+                            progressbar = Progressbar(loop_length, step=2)
+                            i = 0  # Reiniciar comptador perquè el progressbar sigui correcte
+                            original_start_timestamp = start_timestamp  # Actualitzar per evitar recalcular múltiples vegades
+                            if running_via_dashboard:
+                                sync_publish('alert', {
+                                    'message': f'Adjusted import range: {jh.timestamp_to_date(start_timestamp)} to {jh.timestamp_to_date(until_date.int_timestamp * 1000)} ({days_count} days)',
+                                    'type': 'info'
+                                })
+                        # Continuar amb el bucle normal amb el nou start_timestamp
+                        continue
 
-                else:
+                elif temp_start_timestamp < first_existing_timestamp:
+                    # La data sol·licitada és abans de la primera data disponible
                     temp_start_time = jh.timestamp_to_time(temp_start_timestamp)[:10]
                     temp_existing_time = jh.timestamp_to_time(first_existing_timestamp)[:10]
                     msg = f'No candle exists in the market for {temp_start_time}. So Jesse started importing since the first existing date which is {temp_existing_time}'
@@ -146,15 +183,49 @@ def run(
                         })
                     else:
                         print(msg)
-                    run(client_id, exchange, symbol, jh.timestamp_to_time(first_existing_timestamp)[:10], mode,
-                        running_via_dashboard, show_progressbar)
-                    return
+                    # Ajustar start_timestamp i continuar (no cridar run() recursivament per evitar bucle infinit)
+                    start_timestamp = first_existing_timestamp
+                    start_date = arrow.get(start_timestamp / 1000)
+                    # Si el timestamp s'ha ajustat significativament, recalcular progressbar
+                    if start_timestamp != original_start_timestamp:
+                        days_count = jh.date_diff_in_days(start_date, until_date)
+                        candles_count = days_count * 1440
+                        loop_length = int(candles_count / driver.count) + 1
+                        # Reiniciar progressbar i comptador quan s'ajusta el rang
+                        progressbar = Progressbar(loop_length, step=2)
+                        i = 0  # Reiniciar comptador perquè el progressbar sigui correcte
+                        original_start_timestamp = start_timestamp  # Actualitzar per evitar recalcular múltiples vegades
+                        if running_via_dashboard:
+                            sync_publish('alert', {
+                                'message': f'Adjusted import range: {jh.timestamp_to_date(start_timestamp)} to {jh.timestamp_to_date(until_date.int_timestamp * 1000)} ({days_count} days)',
+                                'type': 'info'
+                            })
+                    # Continuar amb el bucle normal amb el nou start_timestamp
+                    continue
+                else:
+                    # temp_start_timestamp == first_existing_timestamp
+                    # Les dates són iguals, continuar normalment (no fer res especial)
+                    # Això pot passar si la primera candle retornada no coincideix exactament amb temp_start_timestamp
+                    # però get_starting_time() retorna el mateix timestamp
+                    # En aquest cas, simplement continuem amb el bucle normal
+                    continue
 
             # fill absent candles (if there's any)
             candles = _fill_absent_candles(candles, temp_start_timestamp, temp_end_timestamp)
 
-            # store in the database
-            store_candles_list(candles)
+            # Filtrar candles que ja existeixen (evitar inserir duplicats)
+            # CUSTOM: Filter out existing candles before insert to prevent duplicates
+            if not already_exists and existing_timestamps:
+                candles = [c for c in candles if c['timestamp'] not in existing_timestamps]
+            
+            # Actualitzar comptadors basant-nos en les candles reals que s'inseriran
+            if candles:
+                imported_minutes += len(candles)
+                # store in the database
+                store_candles_list(candles)
+            else:
+                # Totes les candles ja existeixen, saltar
+                skipped_minutes += driver.count
 
         # add as much as driver's count to the temp_start_time
         start_date = start_date.shift(minutes=driver.count)
@@ -188,6 +259,8 @@ def run(
         # sleep so that the exchange won't get angry at us
         if not already_exists:
             time.sleep(driver.sleep_time)
+
+        i += 1
 
     skipped_days = round(skipped_minutes / 1440, 1)
     imported_days = round(imported_minutes / 1440, 1)
@@ -265,14 +338,15 @@ def _get_candles_from_backup_exchange(exchange: str, backup_driver: CandleExchan
         if temp_start_timestamp > jh.now_to_timestamp():
             break
 
-        # prevent duplicates
-        count = Candle.select().where(
+        # prevent duplicates - obtenir timestamps existents per poder filtrar després
+        existing_timestamps_query = Candle.select(Candle.timestamp).where(
             Candle.exchange == backup_driver.name,
             Candle.symbol == symbol,
             Candle.timeframe == timeframe,
             Candle.timestamp.between(temp_start_timestamp, temp_end_timestamp)
-        ).count()
-        already_exists = count == backup_driver.count
+        )
+        existing_timestamps = set(ts[0] for ts in existing_timestamps_query.tuples())
+        already_exists = len(existing_timestamps) == backup_driver.count
 
         if not already_exists:
             # it's today's candles if temp_end_timestamp < now
@@ -291,8 +365,14 @@ def _get_candles_from_backup_exchange(exchange: str, backup_driver: CandleExchan
             # fill absent candles (if there's any)
             candles = _fill_absent_candles(candles, temp_start_timestamp, temp_end_timestamp)
 
-            # store in the database
-            store_candles_list(candles)
+            # Filtrar candles que ja existeixen (evitar inserir duplicats)
+            if existing_timestamps:
+                candles = [c for c in candles if c['timestamp'] not in existing_timestamps]
+            
+            # Només inserir si hi ha candles noves
+            if candles:
+                # store in the database
+                store_candles_list(candles)
 
         # add as much as driver's count to the temp_start_time
         start_date = start_date.shift(minutes=backup_driver.count)

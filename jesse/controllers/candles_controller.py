@@ -22,15 +22,19 @@ def import_candles(request_json: ImportCandlesRequestJson, authorization: Option
 
     from jesse.modes import import_candles_mode
 
-    process_manager.add_task(
-        import_candles_mode.run, 
-        request_json.id, 
-        request_json.exchange, 
-        request_json.symbol,
-        request_json.start_date
-    )
-
-    return JSONResponse({'message': 'Started importing candles...'}, status_code=202)
+    # CUSTOM: Prevent duplicate import processes
+    try:
+        process_manager.add_task(
+            import_candles_mode.run, 
+            request_json.id, 
+            request_json.exchange, 
+            request_json.symbol,
+            request_json.start_date
+        )
+        return JSONResponse({'message': 'Started importing candles...'}, status_code=202)
+    except ValueError as e:
+        # Procés amb aquest ID ja existeix
+        return JSONResponse({'error': str(e)}, status_code=409)  # 409 Conflict
 
 
 @router.post("/cancel-import")
