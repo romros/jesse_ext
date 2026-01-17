@@ -33,3 +33,5 @@ eth-account~=0.13.5
 msgpack~=1.1.0
 starkbank-ecdsa~=1.1.0
 jesse-rust==1.0.1
+yfinance>=1.0.0
+dukascopy-python>=4.0.1

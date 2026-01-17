@@ -31,6 +31,13 @@ DYDX_TIMEFRAMES = [timeframes.MINUTE_1, timeframes.MINUTE_5, timeframes.MINUTE_1
                    timeframes.MINUTE_30, timeframes.HOUR_1, timeframes.HOUR_4, timeframes.DAY_1]
 HYPERLIQUID_TIMEFRAMES = [timeframes.MINUTE_1, timeframes.MINUTE_3, timeframes.MINUTE_5, timeframes.MINUTE_15,
                          timeframes.MINUTE_30, timeframes.HOUR_1, timeframes.HOUR_2, timeframes.HOUR_4, timeframes.HOUR_8, timeframes.HOUR_12, timeframes.DAY_1]
+YAHOO_FINANCE_TIMEFRAMES = [timeframes.MINUTE_1, timeframes.MINUTE_3, timeframes.MINUTE_5, timeframes.MINUTE_15,
+                            timeframes.MINUTE_30, timeframes.MINUTE_45, timeframes.HOUR_1, timeframes.HOUR_2,
+                            timeframes.HOUR_3, timeframes.HOUR_4, timeframes.HOUR_6, timeframes.HOUR_8,
+                            timeframes.HOUR_12, timeframes.DAY_1, timeframes.DAY_3, timeframes.WEEK_1, timeframes.MONTH_1]
+DUKASCOPY_TIMEFRAMES = [timeframes.MINUTE_1, timeframes.MINUTE_5, timeframes.MINUTE_15,
+                        timeframes.MINUTE_30, timeframes.HOUR_1, timeframes.HOUR_4, timeframes.DAY_1,
+                        timeframes.WEEK_1, timeframes.MONTH_1]
 
 exchange_info = {
     # BYBIT_USDT_PERPETUAL
@@ -430,6 +437,32 @@ exchange_info = {
         "modes": {
             "backtesting": False,
             "live_trading": True,
+        },
+        "required_live_plan": "free",
+    },
+    # YAHOO_FINANCE_SPOT
+    exchanges_enums.YAHOO_FINANCE_SPOT: {
+        "name": exchanges_enums.YAHOO_FINANCE_SPOT,
+        "url": "https://finance.yahoo.com",
+        "fee": 0.0,
+        "type": "spot",
+        "supported_timeframes": YAHOO_FINANCE_TIMEFRAMES,
+        "modes": {
+            "backtesting": True,
+            "live_trading": False,
+        },
+        "required_live_plan": "free",
+    },
+    # DUKASCOPY_SPOT
+    exchanges_enums.DUKASCOPY_SPOT: {
+        "name": exchanges_enums.DUKASCOPY_SPOT,
+        "url": "https://www.dukascopy.com",
+        "fee": 0.0,
+        "type": "spot",
+        "supported_timeframes": DUKASCOPY_TIMEFRAMES,
+        "modes": {
+            "backtesting": True,
+            "live_trading": False,
         },
         "required_live_plan": "free",
     },

@@ -19,6 +19,8 @@ from jesse.modes.import_candles_mode.drivers.Gate.GateUSDTPerpetual import GateU
 from jesse.modes.import_candles_mode.drivers.Gate.GateSpot import GateSpot
 from jesse.modes.import_candles_mode.drivers.Hyperliquid.HyperliquidPerpetual import HyperliquidPerpetual
 from jesse.modes.import_candles_mode.drivers.Hyperliquid.HyperliquidPerpetualTestnet import HyperliquidPerpetualTestnet
+from jesse.modes.import_candles_mode.drivers.YahooFinance.YahooFinanceSpot import YahooFinanceSpot
+from jesse.modes.import_candles_mode.drivers.Dukascopy.DukascopySpot import DukascopySpot
 
 
 drivers = {
@@ -44,6 +46,8 @@ drivers = {
     exchanges.BINANCE_US_SPOT: BinanceUSSpot,
     exchanges.BYBIT_SPOT_TESTNET: BybitSpotTestnet,
     exchanges.BYBIT_SPOT: BybitSpot,
+    exchanges.YAHOO_FINANCE_SPOT: YahooFinanceSpot,
+    exchanges.DUKASCOPY_SPOT: DukascopySpot,
 }
 
 
